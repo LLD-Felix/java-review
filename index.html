@@ -851,6 +851,7 @@
           code:{chapter:"all", part:"all", status:"all", idx:0},
           mistakes:{idx:0},
           mock:{chapter:"all", type:"mixed", count:"20", paper:[]},
+          openSections:{},
           revealedShort:{}, revealedCode:{}, codeSourceOpen:{}
         };
       }
@@ -862,6 +863,7 @@
       ui.mistakes = Object.assign(defaultUI().mistakes, ui.mistakes || {});
       ui.mock = Object.assign(defaultUI().mock, ui.mock || {});
       if (!Array.isArray(ui.mock.paper)) ui.mock.paper = [];
+      ui.openSections = ui.openSections && typeof ui.openSections === "object" ? ui.openSections : {};
       if (ui.bilingual === undefined) ui.bilingual = true;
       if (typeof ui.searchQuery !== "string") ui.searchQuery = "";
       ui.revealedShort = ui.revealedShort || {};
@@ -887,6 +889,15 @@
 
       function knowledgeKey(ch, sIdx, itemIdx) {
         return `ch${ch}:s${sIdx}:i${itemIdx}`;
+      }
+      function sectionKey(ch, sIdx) {
+        return `ch${ch}:s${sIdx}`;
+      }
+      function sectionIsOpen(ch, sIdx, defaultOpen) {
+        const key = sectionKey(ch, sIdx);
+        return Object.prototype.hasOwnProperty.call(ui.openSections, key)
+          ? !!ui.openSections[key]
+          : !!defaultOpen;
       }
       function sortedKnowledgeItems(ch, sectionIdx) {
         const sec = chapterById(ch).sections[sectionIdx];
@@ -1156,7 +1167,7 @@
         const sections = c.sections.map((sec, sIdx) => {
           const items = sortedKnowledgeItems(ch, sIdx).filter(item => filter === "all" || String(item.level) === String(filter));
           if (!items.length) return "";
-          return `<details class="k-section" ${filter !== "all" ? "open" : (sIdx < 2 ? "open" : "")}>
+          return `<details class="k-section" data-section-key="${sectionKey(ch, sIdx)}" ${sectionIsOpen(ch, sIdx, filter !== "all" || sIdx < 2) ? "open" : ""}>
             <summary>
               <span>${esc(sec.title)}</span>
               <span class="section-count">${items.length} 条</span>
@@ -1254,7 +1265,7 @@
             ${Object.entries(PRIORITY).map(([k,v]) => `<span class="priority-tag ${v.cls}">${k === "1" ? "1 · " : k === "2" ? "2 · " : k === "3" ? "3 · " : "4 · "}${v.label}</span>`).join("")}
           </div>
           ${c.sections.map((sec, sIdx) => `
-            <details class="k-section" ${sIdx < 2 ? "open" : ""}>
+            <details class="k-section" data-section-key="${sectionKey(ch, sIdx)}" ${sectionIsOpen(ch, sIdx, sIdx < 2) ? "open" : ""}>
               <summary><span>${esc(sec.title)}</span><span class="section-count">${sec.items.length} 条</span></summary>
               <div class="k-items">
                 ${sortedKnowledgeItems(ch, sIdx).map(item => {
@@ -2159,6 +2170,13 @@
           if (box) box.innerHTML = searchResultsHtml();
         }
       });
+      document.addEventListener("toggle", e => {
+        const el = e.target;
+        if (el && el.matches && el.matches("details.k-section[data-section-key]")) {
+          ui.openSections[el.dataset.sectionKey] = el.open;
+          saveUI();
+        }
+      }, true);
       document.getElementById("importFile").addEventListener("change", e => {
         const file = e.target.files?.[0];
         if (file) importProgressFile(file);
