@@ -876,6 +876,14 @@
       let toastTimer = null;
       let modalOpen = false;
       let cloudStatus = {state: syncConfig.token ? "idle" : "local", text: syncConfig.token ? "待验证" : "本地已保存", detail:""};
+      let mockAnswers = {};
+      let mockRevealedShort = {};
+      let mockRevealedCode = {};
+      function resetMockSession() {
+        mockAnswers = {};
+        mockRevealedShort = {};
+        mockRevealedCode = {};
+      }
 
       const chapterById = id => DATA.chapters.find(c => c.id === Number(id));
       const esc = value => String(value ?? "")
@@ -960,6 +968,7 @@
       }
 
       function setView(view, options = {}) {
+        if (view === "mock") resetMockSession();
         ui.view = view;
         if (options.chapter) ui.chapter = Number(options.chapter);
         if (options.chapterTab) ui.chapterTab = options.chapterTab;
@@ -1619,6 +1628,7 @@
         return array;
       }
       function createMockPaper() {
+        resetMockSession();
         const cfg = ui.mock;
         const types = cfg.type === "mixed" ? ["mcq","short","code"] : [cfg.type];
         const pools = {mcq:DATA.mcq, short:DATA.short, code:DATA.code};
@@ -1635,23 +1645,84 @@
         saveUI();
         render();
       }
+      function mockMcqBodyHtml(q) {
+        const rec = mockAnswers[q.id];
+        const chosen = rec?.choice || "";
+        return `<article class="panel question-card" data-answer="${q.answer}">
+          <div class="question-en">${esc(q.en)}</div>
+          ${chosen ? `<div class="translation-box zh-layer"><b>题目中文翻译</b>${esc(q.zh)}</div>` : ""}
+          <div class="options">
+            ${q.options.map((opt, i) => {
+              const letter = "ABCD"[i];
+              const cls = chosen ? (letter === q.answer ? "correct" : letter === chosen ? "wrong" : "") : "";
+              return `<button class="option ${chosen ? "revealed" : ""} ${cls}" data-action="answer-mock-mcq" data-id="${q.id}" data-choice="${letter}">
+                <span class="opt-letter">${letter}</span>
+                <span class="opt-content">
+                  <span class="opt-en">${esc(opt)}</span>
+                  <span class="opt-zh zh-layer"><b>中文与解析：</b>${esc(q.oe[i])}</span>
+                </span>
+              </button>`;
+            }).join("")}
+          </div>
+          ${chosen ? `<div class="feedback ${chosen === q.answer ? "ok" : "bad"}">
+            ${chosen === q.answer ? "回答正确" : `回答错误，正确答案是 ${q.answer}`} · 本次作答仅用于当前组卷，不会保存。
+          </div>` : ""}
+        </article>`;
+      }
+      function mockShortBodyHtml(q) {
+        const revealed = !!mockRevealedShort[q.id];
+        return `<article class="panel question-card">
+          <div class="question-en">${esc(q.q)}</div>
+          ${!revealed ? `<button class="btn btn-primary" data-action="reveal-mock-short" data-id="${q.id}">显示中英文答案</button>` :
+            `<div class="answer-panel">
+              <div class="answer-card"><b>English Answer</b><p>${nl2br(q.en)}</p></div>
+              <div class="answer-card zh zh-layer"><b>中文答案</b><p>${nl2br(q.zh)}</p></div>
+              <div class="assess-row">
+                <button class="btn btn-ghost btn-sm" data-action="hide-mock-short" data-id="${q.id}">收起答案</button>
+              </div>
+            </div>`}
+        </article>`;
+      }
+      function mockCodeBodyHtml(q) {
+        const revealed = !!mockRevealedCode[q.id];
+        return `<article class="panel question-card">
+          <div class="question-en">${esc(q.prompt)}</div>
+          ${q.extra ? `<div class="code-wrap" style="margin-bottom:14px"><pre>${esc(q.extra)}</pre></div>` : ""}
+          ${q.part === "B" ? `
+            <div class="code-head"><span>题目代码</span></div>
+            <div class="code-wrap"><button class="code-copy" data-action="copy-code" data-id="${q.id}" data-kind="source">复制</button><pre>${esc(q.code)}</pre></div>` : ""}
+          ${!revealed ? `<button class="btn btn-primary" style="margin-top:16px" data-action="reveal-mock-code" data-id="${q.id}">${q.part === "A" ? "查看标准代码" : "查看运行输出与要点"}</button>` :
+            `<div class="answer-panel">
+              ${q.part === "A" ? `
+                <div class="code-head"><span>标准代码</span><button class="btn btn-ghost btn-sm" data-action="copy-code" data-id="${q.id}" data-kind="answer">复制代码</button></div>
+                <div class="code-wrap"><pre>${esc(q.answer)}</pre></div>` : `
+                <div class="code-head"><span>实际运行输出（Java 21）</span></div>
+                <div class="output-box">${esc(q.answer || "(无输出)")}</div>
+                <div class="code-head"><span>关键要点</span></div>
+                <div class="key-point">${esc(q.keyPoint)}</div>`}
+              <div class="assess-row">
+                <button class="btn btn-ghost btn-sm" data-action="hide-mock-code" data-id="${q.id}">收起答案</button>
+              </div>
+            </div>`}
+        </article>`;
+      }
       function mockCardHtml(entry, index) {
         if (entry.type === "mcq") {
           const q = DATA.mcq.find(x => x.id === entry.id);
-          return q ? `<div class="mock-card-wrap"><div class="mock-num">第 ${index + 1} 题 · 选择题 · ${esc(q.source)}</div>${mcqBodyHtml(q)}</div>` : "";
+          return q ? `<div class="mock-card-wrap"><div class="mock-num">第 ${index + 1} 题 · 选择题 · ${esc(q.source)}</div>${mockMcqBodyHtml(q)}</div>` : "";
         }
         if (entry.type === "short") {
           const q = DATA.short.find(x => x.id === entry.id);
-          return q ? `<div class="mock-card-wrap"><div class="mock-num">第 ${index + 1} 题 · 简答题 · 第 ${q.chapter} 章</div>${shortBodyHtml(q)}</div>` : "";
+          return q ? `<div class="mock-card-wrap"><div class="mock-num">第 ${index + 1} 题 · 简答题 · 第 ${q.chapter} 章</div>${mockShortBodyHtml(q)}</div>` : "";
         }
         const q = DATA.code.find(x => x.id === entry.id);
-        return q ? `<div class="mock-card-wrap"><div class="mock-num">第 ${index + 1} 题 · 代码题 · ${esc(q.id)}</div>${codeBodyHtml(q)}</div>` : "";
+        return q ? `<div class="mock-card-wrap"><div class="mock-num">第 ${index + 1} 题 · 代码题 · ${esc(q.id)}</div>${mockCodeBodyHtml(q)}</div>` : "";
       }
       function viewMock() {
         const cfg = ui.mock;
         const paper = Array.isArray(cfg.paper) ? cfg.paper : [];
         return `
-          <div class="section-head"><div><h2>随机组卷</h2><p>按章节或全书随机抽题，可生成纯选择题卷或综合练习卷。</p></div></div>
+          <div class="section-head"><div><h2>随机组卷</h2><p>按章节或全书随机抽题。组卷为独立练习：每次抽题都会清空卷内作答，不读取或修改原复习进度，也不进入错题本。</p></div></div>
           <div class="panel mock-controls">
             <div class="mock-field">
               <label for="mockChapter">范围</label>
@@ -2068,6 +2139,13 @@
           progress.knowledge[key] = {read:!old, at:now()};
           saveProgress(); render(); return;
         }
+        if (action === "answer-mock-mcq") {
+          const id = target.dataset.id, choice = target.dataset.choice;
+          const q = DATA.mcq.find(x => x.id === id);
+          if (q) mockAnswers[id] = {choice, correct: choice === q.answer};
+          render();
+          return;
+        }
         if (action === "answer-mcq") {
           const id = target.dataset.id, choice = target.dataset.choice;
           const q = DATA.mcq.find(x => x.id === id);
@@ -2096,6 +2174,12 @@
         if (action === "hide-short") {
           delete ui.revealedShort[target.dataset.id]; saveUI(); render(); return;
         }
+        if (action === "reveal-mock-short") {
+          mockRevealedShort[target.dataset.id] = true; render(); return;
+        }
+        if (action === "hide-mock-short") {
+          delete mockRevealedShort[target.dataset.id]; render(); return;
+        }
         if (action === "assess-short") {
           const id = target.dataset.id, status = target.dataset.status;
           progress.short[id] = {status, at:now()};
@@ -2106,6 +2190,12 @@
         }
         if (action === "hide-code") {
           delete ui.revealedCode[target.dataset.id]; saveUI(); render(); return;
+        }
+        if (action === "reveal-mock-code") {
+          mockRevealedCode[target.dataset.id] = true; render(); return;
+        }
+        if (action === "hide-mock-code") {
+          delete mockRevealedCode[target.dataset.id]; render(); return;
         }
         if (action === "assess-code") {
           const id = target.dataset.id, status = target.dataset.status;
